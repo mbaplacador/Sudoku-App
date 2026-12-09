@@ -289,7 +289,8 @@
     return {
       board: state.board.slice(),
       notes: state.notes.slice(),
-      hintedCells: state.hintedCells.slice()
+      hintedCells: state.hintedCells.slice(),
+      selectedIndex: state.selectedIndex
     };
   }
 
@@ -372,6 +373,28 @@
   function findInitialSelection(board) {
     const firstEmpty = board.findIndex((v) => v === 0);
     return firstEmpty !== -1 ? firstEmpty : 0;
+  }
+
+  function findNextSmartCell(fromIdx) {
+    const meta = SudokuEngine.getCellMeta(fromIdx);
+    const boxCells = SudokuEngine.BOXES[meta.box];
+    const posInBox = boxCells.indexOf(fromIdx);
+
+    for (let offset = 1; offset < boxCells.length; offset++) {
+      const candidate = boxCells[(posInBox + offset) % boxCells.length];
+      if (state.board[candidate] === 0) {
+        return candidate;
+      }
+    }
+
+    for (let offset = 1; offset < SudokuEngine.CELL_COUNT; offset++) {
+      const candidate = (fromIdx + offset) % SudokuEngine.CELL_COUNT;
+      if (state.board[candidate] === 0) {
+        return candidate;
+      }
+    }
+
+    return fromIdx;
   }
 
   function startTimer() {
@@ -676,6 +699,7 @@
       if (SudokuEngine.isSolved(state.board)) {
         checkCompletion();
       } else {
+        state.selectedIndex = findNextSmartCell(idx);
         const logic = SudokuEngine.analyzePlacementLogic(boardBefore, notesBefore, idx, digit);
         const noteSuffix =
           cleanup.totalCleared > 0
@@ -744,6 +768,9 @@
     state.board = prev.board;
     state.notes = prev.notes;
     state.hintedCells = prev.hintedCells;
+    if (typeof prev.selectedIndex === 'number') {
+      state.selectedIndex = prev.selectedIndex;
+    }
     state.isCompleted = SudokuEngine.isSolved(state.board);
     state.isSolvedByAuto = false;
     state.lastPoppedIndex = -1;
