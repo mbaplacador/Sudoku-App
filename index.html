@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sudoku — Instant Play</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="sudoku.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <main class="app-shell">
+    <!-- Home Front Page -->
+    <section id="home-screen" class="home-screen" aria-label="Sudoku home screen">
+      <div class="home-hero">
+        <div class="brand-mark brand-mark-lg" aria-hidden="true">9×9</div>
+        <h1>Sudoku</h1>
+        <p class="home-tagline">Choose a difficulty to sharpen your logic.</p>
+      </div>
+
+      <div class="home-difficulty-list" role="group" aria-label="Choose difficulty">
+        <button type="button" class="home-diff-card easy" data-difficulty="easy">
+          <div class="diff-card-main">
+            <span class="diff-badge easy">EASY</span>
+            <span class="diff-desc">40 starting clues • Great warm-up</span>
+          </div>
+          <span class="diff-arrow" aria-hidden="true">Play →</span>
+        </button>
+
+        <button type="button" class="home-diff-card medium" data-difficulty="medium">
+          <div class="diff-card-main">
+            <span class="diff-badge medium">MEDIUM</span>
+            <span class="diff-desc">32 starting clues • Balanced logic</span>
+          </div>
+          <span class="diff-arrow" aria-hidden="true">Play →</span>
+        </button>
+
+        <button type="button" class="home-diff-card hard" data-difficulty="hard">
+          <div class="diff-card-main">
+            <span class="diff-badge hard">HARD</span>
+            <span class="diff-desc">25 starting clues • Deep deduction</span>
+          </div>
+          <span class="diff-arrow" aria-hidden="true">Play →</span>
+        </button>
+      </div>
+
+      <button type="button" id="continue-game-btn" class="continue-btn hidden">
+        Continue Saved Game
+      </button>
+
+      <div class="home-rules">
+        <span><strong>3 Mistakes</strong> Limit</span>
+        <span><strong>3×3 &amp; Note</strong> Conflict Guard</span>
+        <span><strong>Live</strong> Logic Tips</span>
+      </div>
+    </section>
+
+    <!-- Active Game Screen -->
+    <section id="game-screen" class="game-screen hidden" aria-label="Sudoku game board">
+      <header class="app-header">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">9×9</div>
+          <div>
+            <div class="brand-title-row">
+              <h1>Sudoku</h1>
+              <span id="difficulty-badge" class="mode-pill">Medium</span>
+            </div>
+            <p class="subtitle">Classic logic puzzle</p>
+          </div>
+        </div>
+
+        <div class="header-controls">
+          <button type="button" id="home-btn" class="secondary-btn" title="Back to Home">Home</button>
+          <button type="button" id="new-game-btn" class="primary-btn">New Game</button>
+        </div>
+      </header>
+
+      <section class="status-bar" aria-label="Game status">
+        <div class="stat-pill">
+          <span class="stat-label">Left</span>
+          <strong id="remaining-count">0</strong>
+        </div>
+        <div id="mistakes-pill" class="stat-pill mistakes-pill">
+          <span class="stat-label">Mistakes</span>
+          <strong id="mistakes-count">0 / 3</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Hints</span>
+          <strong id="hints-count">0</strong>
+        </div>
+        <div class="timer-group">
+          <div class="stat-pill timer-pill">
+            <span class="stat-label">Time</span>
+            <strong id="timer-display">00:00</strong>
+          </div>
+          <button type="button" id="pause-btn" class="icon-btn" aria-label="Pause game" title="Pause / Resume (P)">
+            Pause
+          </button>
+        </div>
+      </section>
+
+      <section class="board-stage">
+        <div id="board" class="sudoku-board" role="grid" aria-label="Sudoku 9 by 9 grid"></div>
+
+        <div id="pause-overlay" class="board-overlay hidden" aria-hidden="true">
+          <div class="overlay-card">
+            <h2>Game Paused</h2>
+            <p>Board hidden while timer is stopped.</p>
+            <div class="overlay-actions">
+              <button type="button" id="resume-btn" class="primary-btn">Resume</button>
+              <button type="button" id="pause-home-btn" class="secondary-btn">Home</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="win-overlay" class="board-overlay hidden" aria-hidden="true">
+          <div class="overlay-card win-card">
+            <div class="win-badge" aria-hidden="true">Solved!</div>
+            <h2>Puzzle Complete</h2>
+            <p id="win-summary">Completed Medium in 00:00</p>
+            <div class="overlay-actions">
+              <button type="button" id="play-again-btn" class="primary-btn">Play Again</button>
+              <button type="button" id="win-home-btn" class="secondary-btn">Home</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="gameover-overlay" class="board-overlay gameover-backdrop hidden" aria-hidden="true">
+          <div class="overlay-card gameover-card">
+            <div class="gameover-badge" aria-hidden="true">3 / 3 Mistakes</div>
+            <h2>GAME OVER</h2>
+            <p id="gameover-summary">You used all 3 mistakes on this puzzle.</p>
+            <div class="overlay-actions">
+              <button type="button" id="retry-btn" class="danger-btn">Retry</button>
+              <button type="button" id="gameover-home-btn" class="secondary-btn">Home</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+
+      <section class="controls-panel" aria-label="Game controls">
+        <div class="action-row">
+          <button type="button" id="undo-btn" class="action-btn" title="Undo (Z)">
+            <span>Undo</span>
+          </button>
+          <button type="button" id="erase-btn" class="action-btn" title="Erase cell (Backspace)">
+            <span>Erase</span>
+          </button>
+          <button type="button" id="notes-btn" class="action-btn" aria-pressed="false" title="Toggle pencil notes (N)">
+            <span>Notes</span>
+            <span id="notes-badge" class="badge">OFF</span>
+          </button>
+          <button type="button" id="hint-btn" class="action-btn" title="Fill one cell">
+            <span>Hint</span>
+          </button>
+          <button type="button" id="check-btn" class="action-btn" title="Check current entries">
+            <span>Check</span>
+          </button>
+          <button type="button" id="reset-btn" class="action-btn" title="Clear your entries">
+            <span>Reset</span>
+          </button>
+          <button type="button" id="solve-btn" class="action-btn danger-outline" title="Reveal full solution">
+            <span>Solve</span>
+          </button>
+        </div>
+
+        <div id="numpad" class="numpad" role="group" aria-label="Number pad"></div>
+      </section>
+
+      <footer class="shortcuts-hint">
+        <span><strong>Arrows / WASD</strong> Move</span>
+        <span><strong>1–9</strong> Fill</span>
+        <span><strong>N</strong> Notes</span>
+        <span><strong>Z</strong> Undo</span>
+        <span><strong>Del</strong> Erase</span>
+        <span><strong>P</strong> Pause</span>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>
