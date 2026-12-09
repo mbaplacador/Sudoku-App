@@ -2,6 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'sudoku_flash_app_state_v2';
+  const PREFS_KEY = 'sudoku_flash_prefs_v1';
   const MAX_HISTORY = 200;
   const MAX_MISTAKES = 3;
 
@@ -10,6 +11,8 @@
   const gameScreenEl = document.getElementById('game-screen');
   const homeDiffCards = Array.from(document.querySelectorAll('.home-diff-card'));
   const continueGameBtn = document.getElementById('continue-game-btn');
+  const homeThemeBtn = document.getElementById('home-theme-btn');
+  const themeBtn = document.getElementById('theme-btn');
 
   const boardEl = document.getElementById('board');
   const numpadEl = document.getElementById('numpad');
@@ -56,6 +59,12 @@
   let checkTimeoutId = null;
   let statusTimeoutId = null;
   let confettiRafId = null;
+  let confettiWidth = 680;
+  let confettiHeight = 900;
+
+  const prefs = {
+    theme: 'light'
+  };
 
   const state = {
     screen: 'home',
@@ -92,6 +101,42 @@
     return word.charAt(0).toUpperCase() + word.slice(1);
   }
 
+  function applyThemeUI() {
+    document.documentElement.dataset.theme = prefs.theme;
+    const label = prefs.theme === 'dark' ? 'Light' : 'Dark';
+    if (homeThemeBtn) homeThemeBtn.textContent = label;
+    if (themeBtn) themeBtn.textContent = label;
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = window.localStorage.getItem(PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
+          prefs.theme = parsed.theme;
+        }
+      }
+    } catch (_) {
+      // Ignore storage errors in restricted environments
+    }
+    applyThemeUI();
+  }
+
+  function savePrefs() {
+    try {
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch (_) {
+      // Ignore storage errors in restricted environments
+    }
+  }
+
+  function toggleTheme() {
+    prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark';
+    savePrefs();
+    applyThemeUI();
+  }
+
   function setStatusMessage(text, tone, durationMs) {
     if (statusTimeoutId) {
       clearTimeout(statusTimeoutId);
@@ -118,7 +163,20 @@
     state.checkedOk.clear();
   }
 
-  /* Confetti Celebration */
+  /* Confetti Celebration with Live Resize Handling */
+  function resizeConfettiCanvas() {
+    if (!confettiCanvas || !confettiRafId) return;
+    const ctx = confettiCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    confettiWidth = window.innerWidth || 680;
+    confettiHeight = window.innerHeight || 900;
+    confettiCanvas.width = Math.floor(confettiWidth * dpr);
+    confettiCanvas.height = Math.floor(confettiHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
   function stopConfetti() {
     if (confettiRafId) {
       cancelAnimationFrame(confettiRafId);
@@ -141,10 +199,10 @@
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = window.innerWidth || 680;
-    const height = window.innerHeight || 900;
-    confettiCanvas.width = Math.floor(width * dpr);
-    confettiCanvas.height = Math.floor(height * dpr);
+    confettiWidth = window.innerWidth || 680;
+    confettiHeight = window.innerHeight || 900;
+    confettiCanvas.width = Math.floor(confettiWidth * dpr);
+    confettiCanvas.height = Math.floor(confettiHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     confettiCanvas.dataset.confettiActive = 'true';
 
@@ -154,8 +212,10 @@
     function createParticle(i, useCannon) {
       const fromLeft = i % 2 === 0;
       const isCannon = useCannon && i < 90;
-      const startX = isCannon ? (fromLeft ? width * 0.22 : width * 0.78) : width * Math.random();
-      const startY = isCannon ? height * 0.55 : -20 - Math.random() * 140;
+      const startX = isCannon
+        ? (fromLeft ? confettiWidth * 0.22 : confettiWidth * 0.78)
+        : confettiWidth * Math.random();
+      const startY = isCannon ? confettiHeight * 0.55 : -20 - Math.random() * 140;
       const angle = isCannon
         ? (fromLeft ? -Math.PI * 0.35 : -Math.PI * 0.65) + (Math.random() - 0.5) * 0.65
         : Math.PI * 0.5;
@@ -181,9 +241,8 @@
     const burstIntervalMs = 2800;
 
     function frame(now) {
-      ctx.clearRect(0, 0, width, height);
+      ctx.clearRect(0, 0, confettiWidth, confettiHeight);
 
-      // Re-fire the side cannons every 2.8 seconds until stopConfetti() is called
       const reburst = now - lastBurstTime >= burstIntervalMs;
       if (reburst) {
         lastBurstTime = now;
@@ -201,8 +260,7 @@
         p.y += p.vy;
         p.rotation += p.rotSpeed;
 
-        // Respawn particles at the top once they fall off the bottom
-        if (p.y > height + 40) {
+        if (p.y > confettiHeight + 40) {
           particles[i] = createParticle(i, false);
           continue;
         }
@@ -1062,6 +1120,10 @@
       });
     });
 
+    homeThemeBtn.addEventListener('click', toggleTheme);
+    themeBtn.addEventListener('click', toggleTheme);
+    window.addEventListener('resize', resizeConfettiCanvas);
+
     continueGameBtn.addEventListener('click', continueSavedGame);
 
     homeBtn.addEventListener('click', showHomeScreen);
@@ -1152,6 +1214,7 @@
   }
 
   function init() {
+    loadPrefs();
     buildBoardDOM();
     buildNumpadDOM();
     bindEvents();
