@@ -149,17 +149,19 @@
     confettiCanvas.dataset.confettiActive = 'true';
 
     const colors = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6', '#f97316'];
-    const particles = [];
     const total = 140;
 
-    for (let i = 0; i < total; i++) {
+    function createParticle(i, useCannon) {
       const fromLeft = i % 2 === 0;
-      const startX = i < 90 ? (fromLeft ? width * 0.22 : width * 0.78) : width * Math.random();
-      const startY = i < 90 ? height * 0.55 : -20 - Math.random() * 140;
-      const angle = i < 90 ? (fromLeft ? -Math.PI * 0.35 : -Math.PI * 0.65) + (Math.random() - 0.5) * 0.65 : Math.PI * 0.5;
-      const speed = i < 90 ? 6 + Math.random() * 9 : 1.5 + Math.random() * 3.5;
+      const isCannon = useCannon && i < 90;
+      const startX = isCannon ? (fromLeft ? width * 0.22 : width * 0.78) : width * Math.random();
+      const startY = isCannon ? height * 0.55 : -20 - Math.random() * 140;
+      const angle = isCannon
+        ? (fromLeft ? -Math.PI * 0.35 : -Math.PI * 0.65) + (Math.random() - 0.5) * 0.65
+        : Math.PI * 0.5;
+      const speed = isCannon ? 6 + Math.random() * 9 : 1.5 + Math.random() * 3.5;
 
-      particles.push({
+      return {
         x: startX,
         y: startY,
         vx: Math.cos(angle) * speed,
@@ -170,54 +172,56 @@
         rotation: Math.random() * Math.PI * 2,
         rotSpeed: (Math.random() - 0.5) * 0.24,
         swayPhase: Math.random() * Math.PI * 2,
-        isCircle: i % 5 === 0,
-        alpha: 1
-      });
+        isCircle: i % 5 === 0
+      };
     }
 
-    const startTime = performance.now();
-    const durationMs = 3800;
+    const particles = Array.from({ length: total }, (_, i) => createParticle(i, true));
+    let lastBurstTime = performance.now();
+    const burstIntervalMs = 2800;
 
     function frame(now) {
-      const elapsed = now - startTime;
       ctx.clearRect(0, 0, width, height);
 
-      let alive = 0;
+      // Re-fire the side cannons every 2.8 seconds until stopConfetti() is called
+      const reburst = now - lastBurstTime >= burstIntervalMs;
+      if (reburst) {
+        lastBurstTime = now;
+      }
+
       for (let i = 0; i < particles.length; i++) {
+        if (reburst && i < 90) {
+          particles[i] = createParticle(i, true);
+        }
+
         const p = particles[i];
         p.vy += 0.22; // gravity
         p.vx *= 0.99;
-        p.x += p.vx + Math.sin(elapsed * 0.005 + p.swayPhase) * 0.6;
+        p.x += p.vx + Math.sin(now * 0.005 + p.swayPhase) * 0.6;
         p.y += p.vy;
         p.rotation += p.rotSpeed;
 
-        if (elapsed > durationMs - 900) {
-          p.alpha = Math.max(0, (durationMs - elapsed) / 900);
+        // Respawn particles at the top once they fall off the bottom
+        if (p.y > height + 40) {
+          particles[i] = createParticle(i, false);
+          continue;
         }
 
-        if (p.y < height + 40 && p.alpha > 0.01) {
-          alive++;
-          ctx.save();
-          ctx.globalAlpha = p.alpha;
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rotation);
-          ctx.fillStyle = p.color;
-          if (p.isCircle) {
-            ctx.beginPath();
-            ctx.arc(0, 0, p.w * 0.45, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-          }
-          ctx.restore();
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.fillStyle = p.color;
+        if (p.isCircle) {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.w * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
         }
+        ctx.restore();
       }
 
-      if (alive > 0 && elapsed < durationMs) {
-        confettiRafId = requestAnimationFrame(frame);
-      } else {
-        stopConfetti();
-      }
+      confettiRafId = requestAnimationFrame(frame);
     }
 
     confettiRafId = requestAnimationFrame(frame);
