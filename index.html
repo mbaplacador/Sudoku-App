@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sudoku — Instant Play</title>
   <link rel="stylesheet" href="styles.css" />
+  <script id="leaderboard-data" type="application/json">
+{
+  "easy": [],
+  "medium": [],
+  "hard": []
+}
+  </script>
   <script defer src="sudoku.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -83,6 +90,32 @@
           <strong id="win-streak">0</strong>
         </div>
       </div>
+
+      <!-- Top 10 Fastest Leaderboard -->
+      <section id="leaderboard-panel" class="leaderboard-panel" aria-label="Top 10 fastest leaderboard">
+        <div class="leaderboard-header">
+          <div class="leaderboard-title-group">
+            <h2>Top 10 Fastest</h2>
+            <span class="leaderboard-sub">Ranked by speed</span>
+          </div>
+          <div class="leaderboard-tabs" role="tablist" aria-label="Leaderboard difficulty">
+            <button type="button" class="lb-tab active" role="tab" data-lb-diff="easy" aria-selected="true">Easy</button>
+            <button type="button" class="lb-tab" role="tab" data-lb-diff="medium" aria-selected="false">Medium</button>
+            <button type="button" class="lb-tab" role="tab" data-lb-diff="hard" aria-selected="false">Hard</button>
+          </div>
+        </div>
+
+        <ol id="leaderboard-list" class="leaderboard-list"></ol>
+
+        <div class="leaderboard-footer">
+          <span id="leaderboard-hint" class="leaderboard-hint">Fastest 10 times per difficulty</span>
+          <div class="leaderboard-actions">
+            <button type="button" id="export-html-btn" class="lb-action-btn" title="Download updated index.html with current Top 10">
+              Save HTML
+            </button>
+          </div>
+        </div>
+      </section>
 
       <div class="home-rules">
         <span><strong>Combo ×</strong> Score Bonus</span>
@@ -168,7 +201,28 @@
             <div class="win-badge" aria-hidden="true">Solved!</div>
             <h2>Puzzle Complete</h2>
             <p id="win-summary">Completed Medium in 00:00</p>
+
+            <div id="win-rank-box" class="win-rank-box hidden">
+              <div id="win-rank-label" class="win-rank-label">New Top 10 Rank!</div>
+              <form id="win-name-form" class="win-name-form">
+                <input
+                  type="text"
+                  id="win-name-input"
+                  class="win-name-input"
+                  maxlength="18"
+                  placeholder="Your name for Top 10"
+                  autocomplete="nickname"
+                  aria-label="Player name for leaderboard"
+                />
+                <button type="submit" id="save-rank-btn" class="save-rank-btn">Save</button>
+              </form>
+              <div id="win-rank-status" class="win-rank-status"></div>
+            </div>
+
             <div class="overlay-actions">
+              <button type="button" id="github-submit-btn" class="github-sync-btn hidden" title="Submit fastest time to GitHub repository leaderboard">
+                Submit to GitHub
+              </button>
               <button type="button" id="play-again-btn" class="primary-btn">Play Again</button>
               <button type="button" id="win-home-btn" class="secondary-btn">Home</button>
             </div>
