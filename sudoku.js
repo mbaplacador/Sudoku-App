@@ -203,132 +203,84 @@
     return { puzzle, clues: remainingClues };
   }
 
-  function findSingleInMasks(masks) {
-    for (let i = 0; i < CELL_COUNT; i++) {
-      const m = masks[i];
-      if (m !== 0 && bitCount(m) === 1) {
-        for (let d = 1; d <= 9; d++) {
-          if (m & (1 << d)) return { idx: i, digit: d, hidden: false };
-        }
-      }
-    }
+  const puzzleCache = {
+    easy: null,
+    medium: null,
+    hard: null
+  };
 
-    const allUnits = ROWS.concat(COLS, BOXES);
-    for (let u = 0; u < allUnits.length; u++) {
-      const unit = allUnits[u];
-      for (let d = 1; d <= 9; d++) {
-        const bit = 1 << d;
-        let matchIdx = -1;
-        let count = 0;
-        for (let k = 0; k < GRID_SIZE; k++) {
-          const cell = unit[k];
-          if ((masks[cell] & bit) !== 0) {
-            matchIdx = cell;
-            count++;
-            if (count > 1) break;
-          }
-        }
-        if (count === 1) {
-          return { idx: matchIdx, digit: d, hidden: true };
-        }
-      }
-    }
+  function generatePuzzleFresh(difficulty) {
+    const level = Object.prototype.hasOwnProperty.call(DIFFICULTY_TARGETS, difficulty)
+      ? difficulty
+      : 'medium';
+    const targetClues = DIFFICULTY_TARGETS[level];
 
-    return null;
-  }
+    let bestCandidate = null;
 
-  function gradePuzzle(puzzle) {
-    const work = puzzle.slice();
-    let usedHidden = false;
-    let usedAdvanced = false;
-    let requiresBranching = false;
+    // Make up to 4 fast attempts to match both target clue count and human-logic tier
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const solution = generateSolvedBoard();
+      const result = carvePuzzle(solution, targetClues);
+      const grade = gradePuzzleDifficulty(result.puzzle);
 
-    while (true) {
-      let empty = 0;
-      for (let i = 0; i < CELL_COUNT; i++) {
-        if (work[i] === 0) empty++;
-      }
-      if (empty === 0) break;
+      const clueGap = Math.max(0, result.clues - targetClues);
+      let tierPenalty = 0;
+      if (level === 'easy' && grade.tier > 1) tierPenalty = 20 * grade.tier;
+      if (level === 'medium' && grade.tier === 3) tierPenalty = 12;
+      if (level === 'medium' && grade.tier === 1) tierPenalty = 4;
+      if (level === 'hard' && grade.tier === 1) tierPenalty = 18;
+      if (level === 'hard' && grade.tier === 2 && grade.advancedSteps < 2) tierPenalty = 6;
 
-      const masks = computeAllCandidateMasks(work);
-      let move = findSingleInMasks(masks);
-      if (move) {
-        if (move.hidden) usedHidden = true;
-        work[move.idx] = move.digit;
-        continue;
+      const score = clueGap * 5 + tierPenalty;
+
+      if (!bestCandidate || score < bestCandidate.score) {
+        bestCandidate = {
+          difficulty: level,
+          puzzle: result.puzzle,
+          solution,
+          clues: result.clues,
+          grade,
+          score
+        };
       }
 
-      const { reduced } = applyLockedAndPairReductions(work, masks);
-      move = findSingleInMasks(reduced);
-      if (move) {
-        usedAdvanced = true;
-        work[move.idx] = move.digit;
-        continue;
-      }
-
-      requiresBranching = true;
-      break;
+      if (score === 0) break;
     }
 
     return {
-      solvedBySinglesOnly: !requiresBranching && !usedAdvanced,
-      solvedByLogic: !requiresBranching,
-      usedHidden,
-      usedAdvanced,
-      requiresBranching
+      difficulty: bestCandidate.difficulty,
+      puzzle: bestCandidate.puzzle,
+      solution: bestCandidate.solution,
+      clues: bestCandidate.clues,
+      grade: bestCandidate.grade
     };
   }
 
-  function scoreCandidateForDifficulty(level, result, grade) {
-    const clueDiff = Math.abs(result.clues - DIFFICULTY_TARGETS[level]);
-    if (level === 'easy') {
-      return (grade.solvedBySinglesOnly ? 100 : 0) - clueDiff * 5;
+  function warmPuzzle(difficulty) {
+    const level = Object.prototype.hasOwnProperty.call(DIFFICULTY_TARGETS, difficulty)
+      ? difficulty
+      : 'medium';
+    if (!puzzleCache[level]) {
+      puzzleCache[level] = generatePuzzleFresh(level);
     }
-    if (level === 'medium') {
-      return (grade.solvedByLogic ? 80 : 0) + (grade.usedHidden || grade.usedAdvanced ? 25 : 0) - clueDiff * 5;
-    }
-    return (!grade.solvedBySinglesOnly ? 100 : 0) + (grade.requiresBranching ? 20 : 0) - clueDiff * 5;
   }
 
   function generatePuzzle(difficulty) {
     const level = Object.prototype.hasOwnProperty.call(DIFFICULTY_TARGETS, difficulty)
       ? difficulty
       : 'medium';
-    const targetClues = DIFFICULTY_TARGETS[level];
-    const maxAttempts = level === 'easy' ? 4 : 6;
-
-    let bestCandidate = null;
-    let bestScore = -Infinity;
-
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const solution = generateSolvedBoard();
-      const result = carvePuzzle(solution, targetClues);
-      const grade = gradePuzzle(result.puzzle);
-      const score = scoreCandidateForDifficulty(level, result, grade);
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestCandidate = {
-          difficulty: level,
-          puzzle: result.puzzle,
-          solution,
-          clues: result.clues,
-          grade
-        };
-      }
-
-      const closeEnough = result.clues <= targetClues + 1;
-      if (
-        closeEnough &&
-        ((level === 'easy' && grade.solvedBySinglesOnly) ||
-          (level === 'medium' && grade.solvedByLogic && (grade.usedHidden || grade.usedAdvanced)) ||
-          (level === 'hard' && !grade.solvedBySinglesOnly))
-      ) {
-        break;
-      }
+    if (puzzleCache[level]) {
+      const cached = puzzleCache[level];
+      puzzleCache[level] = null;
+      return {
+        difficulty: cached.difficulty,
+        puzzle: cached.puzzle.slice(),
+        solution: cached.solution.slice(),
+        clues: cached.clues,
+        grade: cached.grade
+      };
     }
-
-    return bestCandidate;
+    return generatePuzzleFresh(level);
   }
 
   function collectUnitDuplicates(board, unitCells, conflicts) {
@@ -570,6 +522,77 @@
     return { reduced, usedLocked, usedPair };
   }
 
+  function findFirstHumanMove(board, masks, units) {
+    for (let i = 0; i < CELL_COUNT; i++) {
+      if (board[i] === 0 && bitCount(masks[i]) === 1) {
+        for (let d = 1; d <= 9; d++) {
+          if (masks[i] === (1 << d)) return { index: i, digit: d };
+        }
+      }
+    }
+    for (let u = 0; u < units.length; u++) {
+      const unit = units[u];
+      for (let d = 1; d <= 9; d++) {
+        const bit = 1 << d;
+        let matchCell = -1;
+        let count = 0;
+        for (let i = 0; i < unit.length; i++) {
+          const c = unit[i];
+          if ((masks[c] & bit) !== 0) {
+            matchCell = c;
+            count++;
+            if (count > 1) break;
+          }
+        }
+        if (count === 1) return { index: matchCell, digit: d };
+      }
+    }
+    return null;
+  }
+
+  function gradePuzzleDifficulty(puzzle) {
+    const work = puzzle.slice();
+    const allUnits = ROWS.concat(COLS, BOXES);
+    let maxTier = 1;
+    let advancedSteps = 0;
+
+    while (true) {
+      let emptyLeft = false;
+      for (let i = 0; i < CELL_COUNT; i++) {
+        if (work[i] === 0) {
+          emptyLeft = true;
+          break;
+        }
+      }
+      if (!emptyLeft) break;
+
+      const masks = computeAllCandidateMasks(work);
+      const basicMove = findFirstHumanMove(work, masks, allUnits);
+      if (basicMove) {
+        work[basicMove.index] = basicMove.digit;
+        continue;
+      }
+
+      const { reduced } = applyLockedAndPairReductions(work, masks);
+      const reducedMove = findFirstHumanMove(work, reduced, allUnits);
+      if (reducedMove) {
+        maxTier = Math.max(maxTier, 2);
+        advancedSteps++;
+        work[reducedMove.index] = reducedMove.digit;
+        continue;
+      }
+
+      maxTier = 3;
+      break;
+    }
+
+    return {
+      tier: maxTier,
+      advancedSteps,
+      solvedWithoutGuessing: maxTier <= 2
+    };
+  }
+
   function analyzePlacementLogic(boardBefore, notesBefore, cellIndex, digit) {
     const grid = boardBefore.slice();
     grid[cellIndex] = 0; // Treat target as open cell before placing `digit`
@@ -664,6 +687,49 @@
     };
   }
 
+  function isUnitSolved(board, solution, unitCells) {
+    for (let i = 0; i < unitCells.length; i++) {
+      const idx = unitCells[i];
+      if (board[idx] === 0 || board[idx] !== solution[idx]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function getCompletedUnitsAt(board, solution, cellIndex) {
+    const meta = CELL_META[cellIndex];
+    const unitDefs = [
+      { id: `row-${meta.row}`, cells: ROWS[meta.row] },
+      { id: `col-${meta.col}`, cells: COLS[meta.col] },
+      { id: `box-${meta.box}`, cells: BOXES[meta.box] }
+    ];
+
+    const unitIds = [];
+    const distanceByCell = new Map();
+
+    for (let u = 0; u < unitDefs.length; u++) {
+      const def = unitDefs[u];
+      if (!isUnitSolved(board, solution, def.cells)) continue;
+      unitIds.push(def.id);
+      for (let i = 0; i < def.cells.length; i++) {
+        const idx = def.cells[i];
+        const cellMeta = CELL_META[idx];
+        const dist = Math.abs(cellMeta.row - meta.row) + Math.abs(cellMeta.col - meta.col);
+        const prev = distanceByCell.get(idx);
+        if (prev === undefined || dist < prev) {
+          distanceByCell.set(idx, dist);
+        }
+      }
+    }
+
+    const waveSteps = [];
+    distanceByCell.forEach((step, index) => {
+      waveSteps.push({ index, step });
+    });
+    return { unitIds, waveSteps };
+  }
+
   return {
     GRID_SIZE,
     BOX_SIZE,
@@ -680,11 +746,13 @@
     computeAllCandidateMasks,
     findBoxPointingEliminations,
     analyzePlacementLogic,
-    gradePuzzle,
+    getCompletedUnitsAt,
+    gradePuzzleDifficulty,
     countSolutions,
     solve,
     generateSolvedBoard,
     generatePuzzle,
+    warmPuzzle,
     findBoxConflicts,
     findConflicts,
     isSolved
