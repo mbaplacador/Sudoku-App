@@ -14,23 +14,28 @@
   <main class="app-shell">
     <!-- Home Front Page -->
     <section id="home-screen" class="home-screen" aria-label="Sudoku home screen">
-      <div class="home-top-bar">
-        <button type="button" id="home-theme-btn" class="util-btn" aria-label="Toggle theme" title="Toggle Dark/Light Theme">
-          Dark
-        </button>
-      </div>
-
       <div class="home-hero">
         <div class="brand-mark brand-mark-lg" aria-hidden="true">9×9</div>
         <h1>Sudoku</h1>
-        <p class="home-tagline">Choose a difficulty to sharpen your logic.</p>
+        <p class="home-tagline">Choose a mode and difficulty to sharpen your logic.</p>
+      </div>
+
+      <div id="mode-selector" class="mode-selector" role="group" aria-label="Game mode">
+        <button type="button" class="mode-btn active" data-mode="classic" aria-pressed="true">
+          <strong>Classic</strong>
+          <span>3 Lives • High Score</span>
+        </button>
+        <button type="button" class="mode-btn" data-mode="zen" aria-pressed="false">
+          <strong>Zen</strong>
+          <span>Unlimited Mistakes</span>
+        </button>
       </div>
 
       <div class="home-difficulty-list" role="group" aria-label="Choose difficulty">
         <button type="button" class="home-diff-card easy" data-difficulty="easy">
           <div class="diff-card-main">
             <span class="diff-badge easy">EASY</span>
-            <span class="diff-desc">40 starting clues • Great warm-up</span>
+            <span class="diff-desc">40 clues • Singles &amp; cross-hatching</span>
           </div>
           <span class="diff-arrow" aria-hidden="true">Play →</span>
         </button>
@@ -38,7 +43,7 @@
         <button type="button" class="home-diff-card medium" data-difficulty="medium">
           <div class="diff-card-main">
             <span class="diff-badge medium">MEDIUM</span>
-            <span class="diff-desc">32 starting clues • Balanced logic</span>
+            <span class="diff-desc">32 clues • Pairs &amp; intersections</span>
           </div>
           <span class="diff-arrow" aria-hidden="true">Play →</span>
         </button>
@@ -46,7 +51,7 @@
         <button type="button" class="home-diff-card hard" data-difficulty="hard">
           <div class="diff-card-main">
             <span class="diff-badge hard">HARD</span>
-            <span class="diff-desc">25 starting clues • Deep deduction</span>
+            <span class="diff-desc">25 clues • Deep deduction</span>
           </div>
           <span class="diff-arrow" aria-hidden="true">Play →</span>
         </button>
@@ -56,9 +61,32 @@
         Continue Saved Game
       </button>
 
+      <div id="home-stats" class="home-stats" aria-label="Personal records">
+        <div class="record-item">
+          <span class="record-label">Best Easy</span>
+          <strong id="best-easy">--:--</strong>
+        </div>
+        <div class="record-item">
+          <span class="record-label">Best Med</span>
+          <strong id="best-medium">--:--</strong>
+        </div>
+        <div class="record-item">
+          <span class="record-label">Best Hard</span>
+          <strong id="best-hard">--:--</strong>
+        </div>
+        <div class="record-item score-record">
+          <span class="record-label">Top Score</span>
+          <strong id="best-score">0</strong>
+        </div>
+        <div class="record-item streak-item">
+          <span class="record-label">Streak</span>
+          <strong id="win-streak">0</strong>
+        </div>
+      </div>
+
       <div class="home-rules">
-        <span><strong>3 Mistakes</strong> Limit</span>
-        <span><strong>3×3 &amp; Note</strong> Conflict Guard</span>
+        <span><strong>Combo ×</strong> Score Bonus</span>
+        <span><strong>Drag</strong> Multi-Note</span>
         <span><strong>Live</strong> Logic Tips</span>
       </div>
     </section>
@@ -72,14 +100,15 @@
             <div class="brand-title-row">
               <h1>Sudoku</h1>
               <span id="difficulty-badge" class="mode-pill">Medium</span>
+              <span id="mode-badge" class="mode-pill mode-pill-subtle">Classic</span>
             </div>
             <p class="subtitle">Classic logic puzzle</p>
           </div>
         </div>
 
         <div class="header-controls">
-          <button type="button" id="theme-btn" class="util-btn" aria-label="Toggle theme" title="Toggle Dark/Light Theme">
-            Dark
+          <button type="button" id="sound-btn" class="icon-btn sound-btn" aria-pressed="true" title="Toggle sound effects (M)">
+            Sound: ON
           </button>
           <button type="button" id="home-btn" class="secondary-btn" title="Back to Home">Home</button>
           <button type="button" id="new-game-btn" class="primary-btn">New Game</button>
@@ -92,8 +121,18 @@
           <strong id="remaining-count">0</strong>
         </div>
         <div id="mistakes-pill" class="stat-pill mistakes-pill">
-          <span class="stat-label">Mistakes</span>
-          <strong id="mistakes-count">0 / 3</strong>
+          <span class="stat-label" id="mistakes-label">Lives</span>
+          <span id="life-pips" class="life-pips" aria-hidden="true">
+            <span class="life-pip alive">♥</span>
+            <span class="life-pip alive">♥</span>
+            <span class="life-pip alive">♥</span>
+          </span>
+          <strong id="mistakes-count" class="mistakes-count">0 / 3</strong>
+        </div>
+        <div id="score-pill" class="stat-pill score-pill">
+          <span class="stat-label">Score</span>
+          <strong id="score-count">0</strong>
+          <span id="combo-badge" class="combo-badge hidden">×1</span>
         </div>
         <div class="stat-pill">
           <span class="stat-label">Hints</span>
@@ -153,8 +192,11 @@
 
       <section class="controls-panel" aria-label="Game controls">
         <div class="action-row">
-          <button type="button" id="undo-btn" class="action-btn" title="Undo (Z)">
+          <button type="button" id="undo-btn" class="action-btn" title="Undo (Z / Ctrl+Z)">
             <span>Undo</span>
+          </button>
+          <button type="button" id="redo-btn" class="action-btn" title="Redo (Y / Ctrl+Y)">
+            <span>Redo</span>
           </button>
           <button type="button" id="erase-btn" class="action-btn" title="Erase cell (Backspace)">
             <span>Erase</span>
@@ -163,16 +205,23 @@
             <span>Notes</span>
             <span id="notes-badge" class="badge">OFF</span>
           </button>
-          <button type="button" id="hint-btn" class="action-btn" title="Fill one cell">
+          <button type="button" id="hint-btn" class="action-btn" title="Fill one cell (H)">
             <span>Hint</span>
           </button>
-          <button type="button" id="check-btn" class="action-btn" title="Check current entries">
-            <span>Check</span>
+        </div>
+
+        <div class="utility-row">
+          <button type="button" id="fast-fill-btn" class="utility-btn" aria-pressed="false" title="Lock a digit to stamp or drag-paint notes (F)">
+            <span>Fast Fill</span>
+            <span id="fast-fill-badge" class="badge">OFF</span>
           </button>
-          <button type="button" id="reset-btn" class="action-btn" title="Clear your entries">
+          <button type="button" id="auto-notes-btn" class="utility-btn" title="Fill all valid candidate notes">
+            <span>Auto Notes</span>
+          </button>
+          <button type="button" id="reset-btn" class="utility-btn" title="Clear your entries">
             <span>Reset</span>
           </button>
-          <button type="button" id="solve-btn" class="action-btn danger-outline" title="Reveal full solution">
+          <button type="button" id="solve-btn" class="utility-btn danger-outline" title="Reveal full solution">
             <span>Solve</span>
           </button>
         </div>
@@ -181,12 +230,13 @@
       </section>
 
       <footer class="shortcuts-hint">
-        <span><strong>Arrows / WASD</strong> Move</span>
+        <span><strong>Arrows / Tab</strong> Move</span>
         <span><strong>1–9</strong> Fill</span>
+        <span><strong>Shift+1–9</strong> Note</span>
         <span><strong>N</strong> Notes</span>
-        <span><strong>Z</strong> Undo</span>
-        <span><strong>Del</strong> Erase</span>
-        <span><strong>P</strong> Pause</span>
+        <span><strong>F</strong> Fast Fill</span>
+        <span><strong>Z / Y</strong> Undo/Redo</span>
+        <span><strong>M</strong> Sound</span>
       </footer>
     </section>
   </main>
