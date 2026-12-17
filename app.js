@@ -3,9 +3,11 @@
 
   const STORAGE_KEY = 'sudoku_flash_app_state_v2';
   const STATS_KEY = 'sudoku_flash_app_stats_v1';
+  const LEADERBOARD_KEY = 'sudoku_flash_app_leaderboard_v1';
   const MAX_HISTORY = 200;
   const MAX_SAVED_HISTORY = 25;
   const MAX_MISTAKES = 3;
+  const MAX_LEADERBOARD = 10;
 
   const BASE_CELL_POINTS = {
     easy: 50,
@@ -35,6 +37,11 @@
   const bestHardEl = document.getElementById('best-hard');
   const bestScoreEl = document.getElementById('best-score');
   const winStreakEl = document.getElementById('win-streak');
+
+  const lbTabBtns = Array.from(document.querySelectorAll('.lb-tab'));
+  const leaderboardListEl = document.getElementById('leaderboard-list');
+  const leaderboardHintEl = document.getElementById('leaderboard-hint');
+  const exportHtmlBtn = document.getElementById('export-html-btn');
 
   const boardEl = document.getElementById('board');
   const numpadEl = document.getElementById('numpad');
@@ -78,6 +85,13 @@
   const pauseOverlayEl = document.getElementById('pause-overlay');
   const winOverlayEl = document.getElementById('win-overlay');
   const winSummaryEl = document.getElementById('win-summary');
+  const winRankBoxEl = document.getElementById('win-rank-box');
+  const winRankLabelEl = document.getElementById('win-rank-label');
+  const winNameFormEl = document.getElementById('win-name-form');
+  const winNameInputEl = document.getElementById('win-name-input');
+  const saveRankBtn = document.getElementById('save-rank-btn');
+  const winRankStatusEl = document.getElementById('win-rank-status');
+  const githubSubmitBtn = document.getElementById('github-submit-btn');
   const gameoverOverlayEl = document.getElementById('gameover-overlay');
   const gameoverSummaryEl = document.getElementById('gameover-summary');
 
@@ -110,13 +124,21 @@
     bestScore: 0,
     winStreak: 0,
     soundEnabled: true,
-    preferredMode: 'classic'
+    preferredMode: 'classic',
+    playerName: ''
+  };
+
+  const leaderboard = {
+    easy: [],
+    medium: [],
+    hard: []
   };
 
   const state = {
     screen: 'home',
     gameMode: 'classic',
     difficulty: 'medium',
+    activeLeaderboardDiff: 'easy',
     puzzle: [],
     solution: [],
     board: [],
@@ -140,6 +162,9 @@
     isCompleted: false,
     isSolvedByAuto: false,
     isGameOver: false,
+    pendingRankRun: null,
+    savedWinEntryId: null,
+    lastSavedEntryId: null,
     lastPoppedIndex: -1,
     lastWrongIndex: -1,
     lastBrokenPipIndex: -1,
@@ -434,6 +459,7 @@
       stats.winStreak = Math.max(0, Number(parsed.winStreak) || 0);
       stats.soundEnabled = parsed.soundEnabled !== false;
       stats.preferredMode = parsed.preferredMode === 'zen' ? 'zen' : 'classic';
+      stats.playerName = typeof parsed.playerName === 'string' ? parsed.playerName.slice(0, 18) : '';
       state.gameMode = stats.preferredMode;
     } catch (_) {
       // Ignore storage errors
@@ -445,6 +471,310 @@
       window.localStorage.setItem(STATS_KEY, JSON.stringify(stats));
     } catch (_) {
       // Ignore storage errors
+    }
+  }
+
+  /* Top 10 Leaderboard (Embedded HTML + LocalStorage Sync) */
+  function compareLeaderboardEntries(a, b) {
+    if (a.time !== b.time) return a.time - b.time;
+    if (a.mistakes !== b.mistakes) return a.mistakes - b.mistakes;
+    if (a.hints !== b.hints) return a.hints - b.hints;
+    if (a.score !== b.score) return b.score - a.score;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  }
+
+  function sanitizeEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 18) : '';
+    const time = Number(raw.time);
+    if (!name || !Number.isFinite(time) || time < 0) return null;
+    const score = Math.max(0, Math.round(Number(raw.score) || 0));
+    const mistakes = Math.max(0, Math.round(Number(raw.mistakes) || 0));
+    const hints = Math.max(0, Math.round(Number(raw.hints) || 0));
+    const mode = raw.mode === 'zen' ? 'zen' : 'classic';
+    const createdAt = Number(raw.createdAt) || 0;
+    const id =
+      typeof raw.id === 'string' && raw.id
+        ? raw.id
+        : `${name}|${time}|${score}|${mistakes}|${hints}|${createdAt}`;
+    return { id, name, time, score, mistakes, hints, mode, createdAt };
+  }
+
+  function normalizeLeaderboardBucket(entries) {
+    const seen = new Set();
+    const clean = [];
+    for (let i = 0; i < entries.length; i++) {
+      const item = sanitizeEntry(entries[i]);
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      clean.push(item);
+    }
+    clean.sort(compareLeaderboardEntries);
+    return clean.slice(0, MAX_LEADERBOARD);
+  }
+
+  function readEmbeddedLeaderboard() {
+    const fallback = { easy: [], medium: [], hard: [] };
+    try {
+      const el = document.getElementById('leaderboard-data');
+      if (!el) return fallback;
+      const parsed = JSON.parse(el.textContent || '{}');
+      ['easy', 'medium', 'hard'].forEach((diff) => {
+        if (Array.isArray(parsed[diff])) {
+          fallback[diff] = parsed[diff];
+        }
+      });
+    } catch (_) {
+      // Ignore malformed embedded JSON
+    }
+    return fallback;
+  }
+
+  function syncEmbeddedLeaderboardScript() {
+    const el = document.getElementById('leaderboard-data');
+    if (!el) return;
+    el.textContent = '\n' + JSON.stringify(leaderboard, null, 2) + '\n  ';
+  }
+
+  function loadLeaderboard() {
+    const embedded = readEmbeddedLeaderboard();
+    let local = { easy: [], medium: [], hard: [] };
+    try {
+      const raw = window.localStorage.getItem(LEADERBOARD_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          local = parsed;
+        }
+      }
+    } catch (_) {
+      // Ignore storage errors
+    }
+
+    ['easy', 'medium', 'hard'].forEach((diff) => {
+      const merged = []
+        .concat(Array.isArray(embedded[diff]) ? embedded[diff] : [])
+        .concat(Array.isArray(local[diff]) ? local[diff] : []);
+      leaderboard[diff] = normalizeLeaderboardBucket(merged);
+    });
+    syncEmbeddedLeaderboardScript();
+  }
+
+  function saveLeaderboard() {
+    syncEmbeddedLeaderboardScript();
+    try {
+      window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(leaderboard));
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }
+
+  function previewPlacementRank(difficulty, candidate) {
+    const list = leaderboard[difficulty] || [];
+    const probeId = '__probe__';
+    const simulated = list.concat([{ ...candidate, id: probeId }]);
+    simulated.sort(compareLeaderboardEntries);
+    const rank = simulated.findIndex((item) => item.id === probeId) + 1;
+    const qualifies = rank >= 1 && rank <= MAX_LEADERBOARD;
+    const tenthEntry = list.length >= MAX_LEADERBOARD ? list[MAX_LEADERBOARD - 1] : null;
+    return { qualifies, rank, tenthEntry };
+  }
+
+  function addLeaderboardEntry(difficulty, entryInput) {
+    const level = ['easy', 'medium', 'hard'].includes(difficulty) ? difficulty : 'medium';
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const entry = sanitizeEntry({ ...entryInput, id });
+    if (!entry) return null;
+
+    const updated = normalizeLeaderboardBucket(leaderboard[level].concat([entry]));
+    leaderboard[level] = updated;
+    saveLeaderboard();
+
+    const rank = updated.findIndex((item) => item.id === entry.id) + 1;
+    return rank > 0 ? { entry, rank } : null;
+  }
+
+  function detectGitHubRepo() {
+    try {
+      const host = window.location.hostname || '';
+      if (!host.endsWith('.github.io')) return null;
+      const owner = host.slice(0, host.indexOf('.github.io'));
+      if (!owner) return null;
+      const parts = (window.location.pathname || '/').split('/').filter(Boolean);
+      const repo = parts.length > 0 ? parts[0] : `${owner}.github.io`;
+      return { owner, repo };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function openGitHubLeaderboardIssue(difficulty, entry) {
+    const repoInfo = detectGitHubRepo();
+    if (!repoInfo || !entry) return;
+    const payload = {
+      difficulty,
+      name: entry.name,
+      time: entry.time,
+      score: entry.score,
+      mistakes: entry.mistakes,
+      hints: entry.hints,
+      mode: entry.mode,
+      createdAt: entry.createdAt
+    };
+    const title = `Leaderboard: ${capitalize(difficulty)} ${formatTime(entry.time)} by ${entry.name}`;
+    const body = [
+      'Automated Sudoku Top-10 Leaderboard Submission (do not edit JSON below):',
+      '',
+      '```json',
+      JSON.stringify(payload, null, 2),
+      '```'
+    ].join('\n');
+
+    const url =
+      `https://github.com/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}/issues/new` +
+      `?labels=leaderboard&title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+    window.open(url, '_blank', 'noopener');
+  }
+
+  function buildCleanSerializedHtml() {
+    const clone = document.documentElement.cloneNode(true);
+    const lbScript = clone.querySelector('#leaderboard-data');
+    if (lbScript) {
+      lbScript.textContent = '\n' + JSON.stringify(leaderboard, null, 2) + '\n  ';
+    }
+    const home = clone.querySelector('#home-screen');
+    const game = clone.querySelector('#game-screen');
+    if (home) {
+      home.classList.remove('hidden', 'screen-enter');
+    }
+    if (game) {
+      game.classList.add('hidden');
+      game.classList.remove('screen-enter');
+    }
+    const clearIds = ['#board', '#numpad', '#leaderboard-list', '#status-message'];
+    clearIds.forEach((sel) => {
+      const node = clone.querySelector(sel);
+      if (node) node.innerHTML = '';
+    });
+    ['#pause-overlay', '#win-overlay', '#gameover-overlay', '#continue-game-btn'].forEach((sel) => {
+      const node = clone.querySelector(sel);
+      if (node) node.classList.add('hidden');
+    });
+    return '<!DOCTYPE html>\n' + clone.outerHTML;
+  }
+
+  async function exportUpdatedHtml() {
+    const jsonBlock = '\n' + JSON.stringify(leaderboard, null, 2) + '\n  ';
+    let htmlText = null;
+
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      try {
+        const res = await fetch('index.html', { cache: 'no-store' });
+        if (res.ok) {
+          const raw = await res.text();
+          const replaced = raw.replace(
+            /(<script\s+id=["']leaderboard-data["'][^>]*>)[\s\S]*?(<\/script>)/i,
+            () => `<script id="leaderboard-data" type="application/json">${jsonBlock}</script>`
+          );
+          if (replaced !== raw || raw.includes('leaderboard-data')) {
+            htmlText = replaced;
+          }
+        }
+      } catch (_) {
+        // Fallback to clean DOM serialization below
+      }
+    }
+
+    if (!htmlText) {
+      htmlText = buildCleanSerializedHtml();
+    }
+
+    const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'index.html';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    if (leaderboardHintEl) {
+      leaderboardHintEl.textContent = 'Downloaded updated index.html with Top 10!';
+      setTimeout(() => {
+        if (leaderboardHintEl) {
+          leaderboardHintEl.textContent = 'Fastest 10 times per difficulty';
+        }
+      }, 3000);
+    }
+  }
+
+  function renderLeaderboard() {
+    if (!leaderboardListEl) return;
+    const diff = ['easy', 'medium', 'hard'].includes(state.activeLeaderboardDiff)
+      ? state.activeLeaderboardDiff
+      : 'easy';
+
+    lbTabBtns.forEach((tab) => {
+      const tabDiff = tab.dataset.lbDiff;
+      const isActive = tabDiff === diff;
+      tab.classList.toggle('active', isActive);
+      tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+
+    const entries = leaderboard[diff] || [];
+    leaderboardListEl.innerHTML = '';
+
+    if (entries.length === 0) {
+      const emptyLi = document.createElement('li');
+      emptyLi.className = 'lb-empty';
+      emptyLi.textContent = `No Top 10 times yet for ${capitalize(diff)} — finish a puzzle to claim #1!`;
+      leaderboardListEl.appendChild(emptyLi);
+      return;
+    }
+
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const rankNum = i + 1;
+
+      const li = document.createElement('li');
+      li.className = 'lb-row';
+      if (entry.id === state.lastSavedEntryId) {
+        li.classList.add('lb-highlight');
+      }
+
+      const rankSpan = document.createElement('span');
+      rankSpan.className = 'lb-rank' + (rankNum <= 3 ? ` rank-${rankNum}` : '');
+      rankSpan.textContent = `#${rankNum}`;
+
+      const playerDiv = document.createElement('div');
+      playerDiv.className = 'lb-player';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'lb-name';
+      nameSpan.textContent = entry.name;
+      playerDiv.appendChild(nameSpan);
+
+      if (entry.mode === 'zen') {
+        const modeTag = document.createElement('span');
+        modeTag.className = 'lb-mode-tag';
+        modeTag.textContent = 'Zen';
+        playerDiv.appendChild(modeTag);
+      }
+
+      const scoreSpan = document.createElement('span');
+      scoreSpan.className = 'lb-score';
+      scoreSpan.textContent = `${entry.score} pts`;
+
+      const timeSpan = document.createElement('span');
+      timeSpan.className = 'lb-time';
+      timeSpan.textContent = formatTime(entry.time);
+
+      li.appendChild(rankSpan);
+      li.appendChild(playerDiv);
+      li.appendChild(scoreSpan);
+      li.appendChild(timeSpan);
+      leaderboardListEl.appendChild(li);
     }
   }
 
@@ -632,6 +962,7 @@
     homeScreenEl.classList.remove('hidden');
     playScreenEnter(homeScreenEl);
     renderHomeStats();
+    renderLeaderboard();
 
     if (state.hasSavedGame && state.puzzle.length === 81 && !state.isCompleted && !state.isGameOver) {
       continueGameBtn.classList.remove('hidden');
@@ -874,6 +1205,7 @@
     if (modeOverride) {
       state.gameMode = modeOverride;
     }
+    state.activeLeaderboardDiff = state.difficulty;
     stopConfetti();
     clearAllGhosts();
 
@@ -898,6 +1230,8 @@
     state.isCompleted = false;
     state.isSolvedByAuto = false;
     state.isGameOver = false;
+    state.pendingRankRun = null;
+    state.savedWinEntryId = null;
     state.lastPoppedIndex = -1;
     state.lastWrongIndex = -1;
     state.lastBrokenPipIndex = -1;
@@ -943,6 +1277,8 @@
     state.isCompleted = false;
     state.isSolvedByAuto = false;
     state.isGameOver = false;
+    state.pendingRankRun = null;
+    state.savedWinEntryId = null;
     state.lastPoppedIndex = -1;
     state.lastWrongIndex = -1;
     state.lastBrokenPipIndex = -1;
@@ -1485,6 +1821,8 @@
     state.combo = 0;
     state.isCompleted = false;
     state.isSolvedByAuto = false;
+    state.pendingRankRun = null;
+    state.savedWinEntryId = null;
     state.lastPoppedIndex = -1;
     state.lastWrongIndex = -1;
 
@@ -1505,6 +1843,8 @@
     state.combo = 0;
     state.isCompleted = true;
     state.isSolvedByAuto = true;
+    state.pendingRankRun = null;
+    state.savedWinEntryId = null;
     state.lastPoppedIndex = -1;
     state.lastWrongIndex = -1;
     stopTimer();
@@ -1547,6 +1887,25 @@
       }
       saveStats();
 
+      const candidate = {
+        difficulty: state.difficulty,
+        time: state.elapsedSeconds,
+        score: state.score,
+        mistakes: state.mistakes,
+        hints: state.hintsUsed,
+        mode: state.gameMode,
+        createdAt: Date.now()
+      };
+      const rankPreview = previewPlacementRank(state.difficulty, candidate);
+      state.pendingRankRun = {
+        ...candidate,
+        qualifies: rankPreview.qualifies,
+        rank: rankPreview.rank,
+        tenthTime: rankPreview.tenthEntry ? rankPreview.tenthEntry.time : null
+      };
+      state.savedWinEntryId = null;
+      state.activeLeaderboardDiff = state.difficulty;
+
       playSound('win');
       setStatusMessage(
         isNewTimeRecord
@@ -1555,6 +1914,107 @@
         'success'
       );
       launchConfetti();
+    }
+  }
+
+  function savePendingRank(rawName) {
+    if (!state.pendingRankRun || !state.pendingRankRun.qualifies) {
+      return { ok: false, reason: 'ineligible' };
+    }
+    if (state.savedWinEntryId) {
+      return { ok: true, alreadySaved: true };
+    }
+
+    const cleanName = typeof rawName === 'string' ? rawName.trim().slice(0, 18) : '';
+    if (!cleanName) {
+      return { ok: false, reason: 'empty' };
+    }
+
+    stats.playerName = cleanName;
+    saveStats();
+
+    const result = addLeaderboardEntry(state.pendingRankRun.difficulty, {
+      name: cleanName,
+      time: state.pendingRankRun.time,
+      score: state.pendingRankRun.score,
+      mistakes: state.pendingRankRun.mistakes,
+      hints: state.pendingRankRun.hints,
+      mode: state.pendingRankRun.mode,
+      createdAt: state.pendingRankRun.createdAt
+    });
+
+    if (!result) {
+      return { ok: false, reason: 'rejected' };
+    }
+
+    state.savedWinEntryId = result.entry.id;
+    state.lastSavedEntryId = result.entry.id;
+    state.activeLeaderboardDiff = state.pendingRankRun.difficulty;
+    state.pendingRankRun.rank = result.rank;
+    state.pendingRankRun.savedEntry = result.entry;
+    renderWinRankPrompt();
+    renderLeaderboard();
+    return { ok: true, rank: result.rank, entry: result.entry };
+  }
+
+  function maybeAutoSavePendingRank() {
+    if (!state.pendingRankRun || !state.pendingRankRun.qualifies || state.savedWinEntryId) {
+      return;
+    }
+    const typed = winNameInputEl ? winNameInputEl.value.trim() : '';
+    if (typed) {
+      savePendingRank(typed);
+    }
+  }
+
+  function renderWinRankPrompt() {
+    if (!winRankBoxEl) return;
+    const run = state.pendingRankRun;
+    if (!run || state.isSolvedByAuto) {
+      winRankBoxEl.classList.add('hidden');
+      if (githubSubmitBtn) githubSubmitBtn.classList.add('hidden');
+      return;
+    }
+
+    winRankBoxEl.classList.remove('hidden');
+
+    if (!run.qualifies) {
+      winRankBoxEl.classList.add('outside-top10');
+      winNameFormEl.classList.add('hidden');
+      winRankStatusEl.textContent = '';
+      winRankStatusEl.className = 'win-rank-status';
+      winRankLabelEl.textContent = `Top 10 cutoff is ${formatTime(run.tenthTime)} — beat it to rank!`;
+      if (githubSubmitBtn) githubSubmitBtn.classList.add('hidden');
+      return;
+    }
+
+    winRankBoxEl.classList.remove('outside-top10');
+    winNameFormEl.classList.remove('hidden');
+
+    if (state.savedWinEntryId) {
+      winRankLabelEl.textContent =
+        run.rank === 1
+          ? `🏆 #1 Fastest on ${capitalize(run.difficulty)}!`
+          : `Saved at Rank #${run.rank} on ${capitalize(run.difficulty)}!`;
+      winNameInputEl.disabled = true;
+      saveRankBtn.disabled = true;
+      saveRankBtn.textContent = 'Saved ✓';
+      winRankStatusEl.textContent = `Added "${stats.playerName}" to your Top 10 list.`;
+      winRankStatusEl.className = 'win-rank-status';
+      if (githubSubmitBtn) {
+        githubSubmitBtn.classList.toggle('hidden', !detectGitHubRepo());
+      }
+    } else {
+      winRankLabelEl.textContent =
+        run.rank === 1
+          ? `🏆 New #1 Fastest on ${capitalize(run.difficulty)}!`
+          : `Top 10 Qualifier — Rank #${run.rank} on ${capitalize(run.difficulty)}!`;
+      winNameInputEl.disabled = false;
+      saveRankBtn.disabled = false;
+      saveRankBtn.textContent = 'Save';
+      winRankStatusEl.textContent = '';
+      winRankStatusEl.className = 'win-rank-status';
+      if (githubSubmitBtn) githubSubmitBtn.classList.add('hidden');
     }
   }
 
@@ -1883,6 +2343,7 @@
     pauseOverlayEl.setAttribute('aria-hidden', String(!state.isPaused));
 
     const showWin = state.isCompleted && !state.isSolvedByAuto;
+    const wasWinHidden = winOverlayEl.classList.contains('hidden');
     if (showWin) {
       for (let i = 0; i < cellEls.length; i++) {
         const meta = SudokuEngine.getCellMeta(i);
@@ -1898,6 +2359,20 @@
       const mistakeLabel = state.mistakes === 1 ? '1 mistake' : `${state.mistakes} mistakes`;
       winSummaryEl.textContent =
         `${capitalize(state.difficulty)} (${capitalize(state.gameMode)}) • ${formatTime(state.elapsedSeconds)} • Score ${state.score} (Max ×${Math.max(1, state.maxCombo)}, ${mistakeLabel}, ${hintLabel})`;
+      if (wasWinHidden && winNameInputEl && state.pendingRankRun && state.pendingRankRun.qualifies && !state.savedWinEntryId) {
+        winNameInputEl.value = stats.playerName || '';
+        requestAnimationFrame(() => {
+          if (!winOverlayEl.classList.contains('hidden') && !winNameInputEl.disabled) {
+            winNameInputEl.focus();
+            if (winNameInputEl.value) {
+              winNameInputEl.select();
+            }
+          }
+        });
+      }
+      renderWinRankPrompt();
+    } else if (winRankBoxEl) {
+      winRankBoxEl.classList.add('hidden');
     }
 
     gameoverOverlayEl.classList.toggle('hidden', !state.isGameOver);
@@ -1952,14 +2427,63 @@
     };
 
     wireClick(soundBtn, toggleSound);
-    wireClick(homeBtn, showHomeScreen);
+    wireClick(homeBtn, () => {
+      maybeAutoSavePendingRank();
+      showHomeScreen();
+    });
     wireClick(pauseHomeBtn, showHomeScreen);
-    wireClick(winHomeBtn, showHomeScreen);
+    wireClick(winHomeBtn, () => {
+      maybeAutoSavePendingRank();
+      showHomeScreen();
+    });
     wireClick(gameoverHomeBtn, showHomeScreen);
 
-    wireClick(newGameBtn, () => startNewGame(state.difficulty));
-    wireClick(playAgainBtn, () => startNewGame(state.difficulty));
+    wireClick(newGameBtn, () => {
+      maybeAutoSavePendingRank();
+      startNewGame(state.difficulty);
+    });
+    wireClick(playAgainBtn, () => {
+      maybeAutoSavePendingRank();
+      startNewGame(state.difficulty);
+    });
     wireClick(retryBtn, retryCurrentPuzzle);
+
+    lbTabBtns.forEach((tab) => {
+      tab.addEventListener('click', (e) => {
+        blurTarget(e);
+        const diff = tab.dataset.lbDiff;
+        if (['easy', 'medium', 'hard'].includes(diff)) {
+          state.activeLeaderboardDiff = diff;
+          renderLeaderboard();
+        }
+      });
+    });
+
+    if (exportHtmlBtn) {
+      wireClick(exportHtmlBtn, exportUpdatedHtml);
+    }
+
+    if (githubSubmitBtn) {
+      wireClick(githubSubmitBtn, () => {
+        if (state.pendingRankRun && state.pendingRankRun.savedEntry) {
+          openGitHubLeaderboardIssue(state.pendingRankRun.difficulty, state.pendingRankRun.savedEntry);
+        }
+      });
+    }
+
+    if (winNameFormEl) {
+      winNameFormEl.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const res = savePendingRank(winNameInputEl.value);
+        if (!res.ok && res.reason === 'empty') {
+          winRankStatusEl.textContent = 'Please enter a name to save.';
+          winRankStatusEl.className = 'win-rank-status error';
+          winNameInputEl.focus();
+        } else if (res.ok && playAgainBtn) {
+          playAgainBtn.focus();
+        }
+      });
+    }
 
     wireClick(pauseBtn, togglePause);
     wireClick(resumeBtn, togglePause);
@@ -1990,6 +2514,12 @@
     document.addEventListener('keydown', (e) => {
       if (state.screen !== 'game') return;
       if (e.altKey || e.metaKey) return;
+      if (
+        e.target &&
+        (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)
+      ) {
+        return;
+      }
 
       if (e.key === 'Enter') {
         if (state.isGameOver) {
@@ -1999,6 +2529,7 @@
         }
         if (state.isCompleted && !state.isSolvedByAuto) {
           e.preventDefault();
+          maybeAutoSavePendingRank();
           startNewGame(state.difficulty);
           return;
         }
@@ -2110,6 +2641,7 @@
 
   function init() {
     loadStats();
+    loadLeaderboard();
     buildBoardDOM();
     buildNumpadDOM();
     bindEvents();
